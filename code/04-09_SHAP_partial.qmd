@@ -123,7 +123,7 @@ weather_recipe <- recipe(strength_gtex ~ ., data = weather_train) %>% # Remove i
   step_rm(
     year,
     site,
-    matches("Jan|Feb|Mar|Apr|Nov|Dec")  # Remove non-growing season months
+    matches("jan|fev|mar|abr|nov|dez")  # Remove non-growing season months
   )
 
 weather_recipe
@@ -346,11 +346,13 @@ best_rmse %>%
 ## 5. Final Specification
 
 ```{r final_spec_fit}
+# Here we changed in class to do not take some time, but use best_r2 to get the best values in normal occasions.
+
 final_spec <- boost_tree(
-  trees = best_r2$trees,           # Number of boosting rounds (trees)
-  tree_depth = best_r2$tree_depth, # Maximum depth of each tree
-  min_n = best_r2$min_n,           # Minimum number of samples to split a node
-  learn_rate = best_r2$learn_rate  # Learning rate (step size shrinkage)
+  trees = 1927,           # best_r2$trees Number of boosting rounds (trees)
+  tree_depth = 13, # best_r2$tree_depth Maximum depth of each tree
+  min_n = 27,           # best_r2$min_n Minimum number of samples to split a node
+  learn_rate =  0.00067 # best_r2$learn_rate Learning rate (step size shrinkage)
 ) %>%
   set_engine("xgboost") %>%
   set_mode("regression")
@@ -431,7 +433,7 @@ final_fit %>%
 ```{r final_spec}
 final_spec %>%
   fit(strength_gtex ~ .,
-         data = bake(weather_prep, weather_train)) %>% #There little change in variable improtance if you use full dataset
+         data = bake(weather_prep, weather_train)) %>% #There little change in variable importance if you use full dataset
     vi() %>%
   mutate(
     Variable = fct_reorder(Variable, 
@@ -450,17 +452,21 @@ final_spec %>%
 # SHAP ANALYSIS with your final_fit (last_fit)
 
 ## 1. Prepare the pre-processed test data (exactly as the model saw it)
-test_baked <- 
+test_baked <- bake(weather_prep, new_data = weather_test) 
 
 ## 2. Create the matrix for SHAP computation (predictors only)
 X_pred <- test_baked %>% 
+  dplyr::select(-strength_gtex) %>%
+  as.matrix()
 
 
 ## 3. Extract the raw xgboost model from your last_fit object
-xgb_fitted <- 
+xgb_fitted <- extract_fit_engine(final_fit)
 
 ## 4. Compute SHAP values (TreeSHAP – very fast)
 shap_obj <- shapviz(
+  object = xgb_fitted,
+  X_pred = X_pred
 
 )
 
@@ -513,14 +519,21 @@ This global view complements the variable importance plot you generated earlier 
 ## === GLOBAL SHAP PLOTS ===
 
 # 1. SHAP Summary Beeswarm Plot (most informative – shows importance + effect direction)
-sv_importance(shap_obj,) +
+sv_importance(shap_obj,kind = "beeswarm", show_numbers = T) +
+  ggtitle("SHAP summary plot - Beeswarm")
   
 
 # 2. SHAP Bar Importance Plot
-sv_importance(shap_obj,) +
+sv_importance(shap_obj, kind = "bar") +
   ggtitle("SHAP Global Feature Importance (Mean |SHAP Value|)") +
   theme_minimal(base_size = 12)
 ```
+Interpretation for beeswarm: on Y we have predictors, and X SHAO values that are basically the difference between the baseline model prediction and prediction SHAP fitted model, it's trying to see how the prediction is changing based on each predictor. So for example, May we have SHAP 0.203 positive value, which means that this variable will impact the model more and in a positive way (pushing prediction up). 
+So lets get one variable solar radiation in august (Low solar radiation in august will impact better the model)/
+Other variable, say lenght in september (High daylengths in september will impact better the model)
+
+The basic difference, is that beeswarm allow us to look into each datapoint and have information about how it's impacting our model.
+
 
 ### SHAP Dependence Plot: Interaction Between May Temperature and September Day Length
 
@@ -553,11 +566,13 @@ This visualization goes beyond simple variable importance by showing **how** and
 ## === DEPENDENCE PLOTS (how individual features affect predictions) ===
 
 # Check your available variable names first
-colnames(X)
+
+#colnames(X)
+
 
 # Example dependence plot – replace "May_temp" with one of your actual column names
-sv_dependence(shap_obj, ) +   # change variable name
-  ggtitle("SHAP Dependence Plot: Sep_temp") +
+sv_dependence(shap_obj, v = "mean_dayl.s_set", color_var = "mean_dayl.s_set") +   # change variable name
+  ggtitle("SHAP Dependence Plot: September Mean Day length") +
   theme_minimal()
 ```
 
@@ -587,9 +602,11 @@ This local explanation helps us understand the model’s decision for one specif
 ## === INDIVIDUAL PREDICTION EXPLANATIONS ===
 
 # Waterfall plot for the same observation (very clear breakdown)
-sv_waterfall(shap_obj, ) +
+sv_waterfall(shap_obj, row_id = 1) +
   ggtitle("SHAP Waterfall Plot - Test Observation #1")
 ```
+This plot means 
+
 
 ## Summary
 
